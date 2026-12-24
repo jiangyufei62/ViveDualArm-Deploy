@@ -1,11 +1,23 @@
-# ViveDualArm 采集机交互部署指南
+# 六相机手持 UMI 采集机部署指南
+
+本分支默认使用六相机触觉模式（两路腕部、四路触觉、两只 Tracker）。联网安装只创建采集环境，保留环境名 `vive-dual-arms`。不下载 pyAgxArm、Pinocchio、CasADi、Torch 等机械臂或推理依赖。此配置不覆盖实体机械臂、深度相机 SDK、训练或模型部署。
+
+**旧版安装失败后重试**：关闭采集程序，若已激活项目环境请先退出。在已检出 guided-deploy 的部署仓库中执行以下命令。使用 U 盘时请更新整个部署目录并跳过 git pull。
+
+```bash
+git pull --ff-only
+bash bootstrap_new.sh --rebuild
+bash bootstrap_new.sh --web
+```
+
+首次切换轻量版会提示替换旧环境，核对后输入 `vive-dual-arms`。只想使用现有内网代码时选重建，需同步内网代码时用 `--update`。旧版 B 盘中的完整环境不会自动精简，应在新版验收通过后重新制作离线包。
 
 从 `guided-deploy` 分支获取脚本。已有 B 盘的工位直接在部署文件目录运行最后一行。请用采集账号操作，安装系统组件时才会单独调用 sudo。
 
 ```bash
 git clone --single-branch -b guided-deploy https://github.com/jiangyufei62/ViveDualArm-Deploy.git
 cd ViveDualArm-Deploy
-bash bootstarp_new.sh
+bash bootstrap_new.sh
 ```
 
 只打开菜单不会安装、更新或重建。首页检查标准 Conda 环境及网页默认的左右夹爪内参文件。已找到文件仅说明它非空，仍需在网页确认设备绑定、图像尺寸和标定有效性。命令行内参或录制角色请看菜单 13。
@@ -48,7 +60,7 @@ bash bootstarp_new.sh
 | 12 / 13 | `--error` / `--paths` | 在另一个终端读取网页错误或查看标定路径 |
 | 0 | | 退出 |
 
-自定义 SteamVR 库可用 `STEAMVR_DIR="/实际路径/SteamVR" bash bootstarp_new.sh`。检查能识别 vrserver 进程和配置，不能代替硬件追踪验收。远端查询超时或需要凭据时显示未知。
+自定义 SteamVR 库可用 `STEAMVR_DIR="/实际路径/SteamVR" bash bootstrap_new.sh`。检查能识别 vrserver 进程和配置，不能代替硬件追踪验收。远端查询超时或需要凭据时显示未知。
 
 恢复时输入包含 `tmp/` 的旧项目或备份根目录绝对路径。输入 y 仅补缺失，输入 OVERWRITE 覆盖同名文件，写入前自动再备份当前配置。仅恢复默认内参、绑定和宽度 YAML，跳过 vision.yaml 和仓库外参。备份在本机，重装系统前务必另存到外部介质。
 
@@ -70,21 +82,21 @@ bash bootstarp_new.sh
 ```bash
 git clone -b guided-deploy --single-branch https://github.com/jiangyufei62/ViveDualArm-Deploy.git
 cd ViveDualArm-Deploy
-bash bootstarp_new.sh --check
+bash bootstrap_new.sh --check
 ```
 
-若没有环境指纹，先执行 `bash bootstarp_new.sh --update` 完成接管，再实测左右相机。制作机需要 curl、Git 和 PATH 中的 conda-pack。可将打包工具单独安装到工具环境。下面命令需要已能调用 conda。
+若没有环境指纹，先执行 `bash bootstrap_new.sh --update` 完成接管，再实测左右相机。制作机需要 curl、Git 和 PATH 中的 conda-pack。可将打包工具单独安装到工具环境。下面命令需要已能调用 conda。
 
 ```bash
 conda create -y -n vive-pack-tools -c conda-forge --override-channels conda-pack
-conda run --no-capture-output -n vive-pack-tools bash bootstarp_new.sh --pack
-bash bootstarp_new.sh --verify
+conda run --no-capture-output -n vive-pack-tools bash bootstrap_new.sh --pack
+bash bootstrap_new.sh --verify
 ```
 
 使用干净、可信的标准 Conda 安装，项目环境应在其 `envs/vive-dual-arms`。打包会下载经过固定 SHA-256 校验的 Miniconda 安装器，已有该文件时直接校验。打包完成后把以下文件和目录**直接复制**到支持超过 4 GB 单文件的 B 盘。Git 克隆或下载 ZIP 只包含脚本与目录骨架。
 
 ```text
-bootstarp_new.sh
+bootstrap_new.sh
 README_new.md
 Miniconda3-latest-Linux-x86_64.sh
 configure-steamvr.sh
@@ -102,20 +114,20 @@ Python 包已打入完整环境，pip 目录保存版本清单。Git 包含内�
 目标机应有同版本同架构的系统、兼容的硬件驱动、Git、Python 3、flock 和图形库。APT、Steam、SteamVR 及驱动不在应用离线包内。先停止采集和网页，退出已激活的项目环境，检查磁盘能同时容纳新旧环境。在 B 盘目录执行：
 
 ```bash
-bash bootstarp_new.sh --verify && bash bootstarp_new.sh --offline
-bash bootstarp_new.sh --check && bash bootstarp_new.sh --web
+bash bootstrap_new.sh --verify && bash bootstrap_new.sh --offline
+bash bootstrap_new.sh --check && bash bootstrap_new.sh --web
 ```
 
 校验失败请从可信制作机重新复制。若目标机提交更新或历史已分叉，脚本停止，避免降级。离线新装使用固定提交，后续可联网执行 `--update`。重复执行 `--offline` 会重装，日常启动只用 `--web`。
 
-适用于 [bootstarp_new.sh](bootstarp_new.sh)。文件名中的 `bootstarp` 请按原样输入。系统安装、磁盘分区和 SteamVR 配置见[原装机指南](README.md)。
+适用于 [bootstrap_new.sh](bootstrap_new.sh)。系统安装、磁盘分区和 SteamVR 配置见[原装机指南](README.md)。
 
 ## 已装好采集机，今天怎么用？
 
 在包含脚本的部署仓库目录中，以采集账号运行。只想启动网页时直接执行以下命令，无需手动激活 Conda。
 
 ```bash
-bash bootstarp_new.sh --web
+bash bootstrap_new.sh --web
 ```
 
 打开 [采集工作台](http://127.0.0.1:8765)。六相机工位请选择「六相机触觉」，先检查左右相机与 Tracker 绑定，再检查腕部内参和夹爪宽度。
@@ -129,7 +141,7 @@ bash bootstarp_new.sh --web
 git pull --ff-only
 
 # 更新 ~/ViveDualArm 内网采集代码，通过检查后再启动网页
-bash bootstarp_new.sh --update && bash bootstarp_new.sh --web
+bash bootstrap_new.sh --update && bash bootstrap_new.sh --web
 ```
 
 如果从 U 盘或 ZIP 运行，先下载新版脚本，跳过第一条 Git 命令。脚本会拉取内网默认分支，只允许快进更新。遇到本地受跟踪文件有修改、提交分叉或分支不符时，先运行 `git -C ~/ViveDualArm status -sb` 核对，保留现场修改。
@@ -143,21 +155,21 @@ bash bootstarp_new.sh --update && bash bootstarp_new.sh --web
 3. Ubuntu 26.04 x86_64 新机执行下方命令。已有系统依赖和 Steam 的机器可直接用 `--update`。请用普通账号运行，系统安装步骤会单独调用 sudo。
 
 ```bash
-bash bootstarp_new.sh --system
+bash bootstrap_new.sh --system
 ```
 
-按原装机指南完成 SteamVR 配置，确认两只 Tracker 已连接，再执行 `bash bootstarp_new.sh --web`。软件自检不会打开真实相机，首次验收还需分别确认左右腕部画面能持续显示。
+按原装机指南完成 SteamVR 配置，确认两只 Tracker 已连接，再执行 `bash bootstrap_new.sh --web`。软件自检不会打开真实相机，首次验收还需分别确认左右腕部画面能持续显示。
 
 ## 环境版本与重建
 
-脚本使用同名 Conda 环境 `vive-dual-arms`。具体版本以当前采集代码为准。更新时比较 `environment.yml`、`requirements.txt` 和 `deployment/requirements*.txt` 的文件内容，首次接管旧环境或这些文件变化时提示重建。若没有同名环境则直接创建。
+脚本使用同名 Conda 环境 `vive-dual-arms`。具体版本以当前采集代码为准。脚本从 `environment.yml` 提取 Python、pip 版本，从 `requirements.txt` 读取 NumPy、OpenCV、PyYAML、OpenVR、pupil-apriltags，从 `deployment/requirements-robot.txt` 只提取 SciPy，另加 PyAV 12.3.0 和 packaging。生成的 `umi-environment.yml` 保存在本次备份目录，原项目不变。更新时只比较采集清单指纹，首次接管旧环境或这些文件变化时提示重建。若没有同名环境则直接创建。
 
 | 操作 | 在部署脚本目录执行 |
 | --- | --- |
 | 查看当前采集代码提交 | `git -C ~/ViveDualArm rev-parse HEAD` |
-| 检查环境、ChArUco 检测、JPEG 编码和网页入口 | `bash bootstarp_new.sh --check` |
-| 用本地采集代码重建环境，不拉取代码 | `bash bootstarp_new.sh --rebuild` |
-| 查看备份迁移提示 | `bash bootstarp_new.sh --paths` |
+| 检查环境、ChArUco 检测、JPEG 编码和网页入口 | `bash bootstrap_new.sh --check` |
+| 用本地采集代码重建环境，不拉取代码 | `bash bootstrap_new.sh --rebuild` |
+| 查看备份迁移提示 | `bash bootstrap_new.sh --paths` |
 
 检查包括 pip 依赖关系、Python 版本、主依赖文件中 NumPy、OpenCV、PyYAML 的版本要求及多个 OpenCV 包混装。文件指纹相同也会执行自检。
 
@@ -198,7 +210,7 @@ ls -lh "$DST"/gripper_{left,right}.yaml
 首次使用时，左右内参显示「待配置」并提示文件不存在，可以直接开始标定。不要创建空 YAML。若画面打开后退出，保持网页服务运行，在另一个终端进入脚本目录执行：
 
 ```bash
-bash bootstarp_new.sh --error
+bash bootstrap_new.sh --error
 ```
 
 记录 `calibration_error`。若服务已退出，查看启动时打印的 `~/.local/share/vive-calibration/web.*` 日志，搜索 `UMI calibration failed` 和后面的异常。若提示设备忙，可用 `fuser -v /dev/video*` 查看占用进程，确认后关闭对应程序。反馈问题时附上采集代码提交号、采集模式和异常末尾几行。
