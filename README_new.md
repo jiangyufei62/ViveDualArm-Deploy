@@ -1,4 +1,59 @@
-# ViveDualArm B 盘部署指南 · offline-deploy
+# ViveDualArm 采集机交互部署指南
+
+从 `guided-deploy` 分支获取脚本。已有 B 盘的工位直接在部署文件目录运行最后一行。请用采集账号操作，安装系统组件时才会单独调用 sudo。
+
+```bash
+git clone --single-branch -b guided-deploy https://github.com/jiangyufei62/ViveDualArm-Deploy.git
+cd ViveDualArm-Deploy
+bash bootstarp_new.sh
+```
+
+只打开菜单不会安装、更新或重建。首页检查标准 Conda 环境及网页默认的左右夹爪内参文件。已找到文件仅说明它非空，仍需在网页确认设备绑定、图像尺寸和标定有效性。命令行内参或录制角色请看菜单 13。
+
+## 三种工位怎么选
+
+### A. 全新电脑或重装了 Ubuntu
+
+1. 选 **1**。Ubuntu 26.04 x86_64 可选路线 1 全程联网安装，或路线 2 联网安装系统组件和 Steam，再用已制作的 B 盘安装采集应用。已有系统镜像、Git、运行库及 Steam 的离线工位可直接选 **11 → 4**。
+2. 打开 Steam 完成首次更新，登录后搜索并安装 SteamVR。首次启动完成初始化，再完全退出 SteamVR。菜单 1 会在终端等待，也可稍后选 **7**。默认库按回车，其他库输入 SteamVR 实际安装目录。确认后输入 y，脚本备份、配置并复核无头显设置。
+3. 重启 SteamVR，打开基站、核对频道、接入接收器，逐只配对 Tracker。核对左右 LHR 序列号和有效位姿。固定相机 USB 插口，关闭其他相机预览。保持 SteamVR 运行。
+4. 若重装的是原工位，先选 **6** 恢复该工位的外部备份。选 **8 → 9** 复核设备并试录。全新夹具按 B 的标定顺序操作。
+
+### B. 已安装环境，左右内参缺失或只有一侧
+
+先选 **8**。第一次接管旧环境、缺少验收记录或依赖已变化时，关闭采集和网页，退出项目 Conda 环境，再选 **2**。如检查通过可直接使用。SteamVR 已配置则只需启动并确认追踪。选 **9** 打开 [网页](http://127.0.0.1:8765)，选择实际采集模式，六相机工位按下列顺序操作。
+
+1. 分配相机角色并保存左右 Tracker 对齐。
+2. 分别标定缺失的腕部内参，采集多个不同角度的清晰 ChArUco 视角，求解并保存。
+3. 完成夹爪宽度标定，检查两侧相机和 Tracker 到 TCP 的状态。
+4. 试录左右平移、转动、开合并回读视频、位姿和净宽。
+
+### C. 已安装环境，已有标定
+
+日常启动 SteamVR 后选 **9**。更新时先正常结束采集，Ctrl+C 关闭网页，选 **5 → 2 → 8 → 9**。仅业务代码变更时复用原环境。首次接管或依赖变化需要确认替换。重新核对左右绑定和画面后试录，无需仅因代码更新重复标定。
+
+## 菜单速查
+
+| 编号 | 命令参数 | 用途 |
+|---|---|---|
+| 1 | `--new` | 新机安装及 SteamVR 引导 |
+| 2 | `--update` | 更新内网应用，检查环境 |
+| 3 | `--repair` | 检查通过则退出，失败后可确认使用本地代码联网重建整个环境 |
+| 4 | `--offline` | 校验并从 B 盘恢复应用，重复执行会替换环境 |
+| 5 / 6 | `--backup` / `--restore` | 本机备份或从同一工位备份恢复 |
+| 7 | `--steam` | 配置无头显运行。SteamVR 更新后若设置丢失可重做 |
+| 8 | `--diagnose` | 查看版本、远端提交、视频节点、权限、占用及软件自检 |
+| 9 | `--web` | 启动采集网页 |
+| 10 / 11 | `--pack` / `--verify` | 制作或校验 B 盘 |
+| 12 / 13 | `--error` / `--paths` | 在另一个终端读取网页错误或查看标定路径 |
+| 0 | | 退出 |
+
+自定义 SteamVR 库可用 `STEAMVR_DIR="/实际路径/SteamVR" bash bootstarp_new.sh`。检查能识别 vrserver 进程和配置，不能代替硬件追踪验收。远端查询超时或需要凭据时显示未知。
+
+恢复时输入包含 `tmp/` 的旧项目或备份根目录绝对路径。输入 y 仅补缺失，输入 OVERWRITE 覆盖同名文件，写入前自动再备份当前配置。仅恢复默认内参、绑定和宽度 YAML，跳过 vision.yaml 和仓库外参。备份在本机，重装系统前务必另存到外部介质。
+
+## B 盘及命令行参考
+
 
 | 采集机情况 | 操作 |
 | --- | --- |
@@ -13,7 +68,7 @@
 ## 在一台已验收的采集机上制作 B 盘
 
 ```bash
-git clone -b offline-deploy --single-branch https://github.com/jiangyufei62/ViveDualArm-Deploy.git
+git clone -b guided-deploy --single-branch https://github.com/jiangyufei62/ViveDualArm-Deploy.git
 cd ViveDualArm-Deploy
 bash bootstarp_new.sh --check
 ```
@@ -84,7 +139,7 @@ bash bootstarp_new.sh --update && bash bootstarp_new.sh --web
 ## 首次部署
 
 1. 连接公司内网，准备内网 Git 只读账号及下载依赖所需的网络。采集代码默认放在 `~/ViveDualArm`。
-2. 如果没有 Conda，将原装机指南指定的 `Miniconda3-latest-Linux-x86_64.sh` 放在脚本旁边。脚本会校验安装包，校验失败时请核对文件版本。
+2. 如果没有 Conda，联网安装会自动下载固定版本，也可将原装机指南指定的 `Miniconda3-latest-Linux-x86_64.sh` 放在脚本旁边。脚本会校验安装包，校验失败时请核对文件版本。
 3. Ubuntu 26.04 x86_64 新机执行下方命令。已有系统依赖和 Steam 的机器可直接用 `--update`。请用普通账号运行，系统安装步骤会单独调用 sudo。
 
 ```bash
