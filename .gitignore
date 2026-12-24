@@ -1,3 +1,7 @@
 Miniconda3-*.sh
 *.vrsettings
 *.vrsettings.bak-*
+
+/offline-packages/*/*
+!/offline-packages/*/.gitkeep
+/Miniconda3-*.sh.part
