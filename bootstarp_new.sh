@@ -28,13 +28,14 @@ cat <<EOF
 EOF
 }
 case "$mode" in
-  -h|--help) echo 'bash bootstarp_new.sh [install|--update|--system|--rebuild|--paths|--check|--web|--error]
+  -h|--help) echo 'bash bootstarp_new.sh [install|--update|--system|--pack|--offline|--verify|--rebuild|--paths|--check|--web|--error]
 默认或 --update 更新内网默认分支并检查同名环境。更新前关闭网页和采集程序。
 --system 额外安装 Ubuntu 26.04 系统组件及 Steam
---rebuild 用本地代码重建同名环境，删除前确认
+--rebuild 用本地代码重建同名环境，替换前确认，保留旧环境
+--pack 制作 B 盘，--verify 校验，--offline 离线安装或重装
 --paths 迁移说明   --check 本地检查   --web 检查后启动   --error 查询运行中的服务'; exit 0;;
   --paths) paths; exit 0;;
-  install|--update|--system|--rebuild|--check|--web|--error) ;;
+  install|--update|--system|--pack|--offline|--verify|--rebuild|--check|--web|--error) ;;
   *) die '请查看 --help';;
 esac
 (( $# <= 1 && EUID != 0 )) || die '请用普通用户执行，最多一个参数'
@@ -51,6 +52,29 @@ for k in ("state","calibration_error","error","workspace"): print(k,d.get(k))'
 fi
 exec 9>"$state/deploy.lock"
 flock -n 9 || die '请先关闭本脚本启动的网页或等待安装结束'
+
+kit="$media_dir/offline-packages"
+export PIP_RETRIES=8 PIP_DEFAULT_TIMEOUT=120 CONDA_REMOTE_MAX_RETRIES=5
+export PIP_CACHE_DIR="$HOME/.cache/vive-pip"
+platform() { . /etc/os-release; echo "$ID-$VERSION_ID-$(uname -m)"; }
+files=(conda/runtime.tar.gz git/project.bundle pip/versions.json checksums/platform checksums/commit)
+check_installer() {
+    printf '%s  %s\n' "$checksum" "$installer" | sha256sum --check
+}
+verify() (
+    check_installer
+    cd "$kit"
+    [[ $(awk '{print $2}' checksums/SHA256SUMS) == "$(printf '%s\n' "${files[@]}")" ]] || die '清单不完整'
+    sha256sum --check --strict checksums/SHA256SUMS
+    [[ $(cat checksums/platform) == "$(platform)" ]] || die '操作系统版本或架构不匹配'
+    [[ $(git bundle list-heads git/project.bundle HEAD | cut -d' ' -f1) == "$(cat checksums/commit)" ]] || die '源码提交不匹配'
+)
+if [[ $mode == --offline || $mode == --verify ]]; then
+    stage=离线校验
+    verify
+    if [[ $mode == --verify ]]; then exit 0; fi
+    export CONDA_OFFLINE=true PIP_NO_INDEX=1
+fi
 if [[ $mode == --system ]]; then
 source /etc/os-release
 [[ $ID == ubuntu && $VERSION_ID == 26.04 && $(uname -m) == x86_64 ]] || die '系统安装仅支持 Ubuntu 26.04 x86_64'
@@ -93,75 +117,8 @@ if [[ -z $conda_bin ]]; then
 fi
 
 run_python() { "$conda_bin" run --no-capture-output -n "$name" python -u "$@"; }
-update=false
-case "$mode" in install|--system|--update) update=true;; esac
-stage=准备项目
-if $update && [[ ! -e $repo_dir && ! -L $repo_dir ]]; then
-    git -c credential.helper= clone -- "$repo_url" "$repo_dir"
-    update=false
-    paths
-fi
-cd "$repo_dir"
-if $update || [[ $mode == --rebuild ]]; then
-    paths
-    backup=$(mktemp -d "$state/backup-$(date +%Y%m%d-%H%M%S).XXXXXX")
-    echo "备份目录 $backup"
-    for f in tmp/*.yaml tmp/*.yml tmp/{umi-web,intrinsics}/*.{yaml,yml} robot/calibration/*.{yaml,yml}; do
-        [[ -f $f ]] || continue
-        cp -L --parents -- "$f" "$backup/"
-        echo "已备份 $f"
-    done
-fi
-if $update; then
-    stage=同步内网默认分支
-    [[ $(git rev-parse --show-toplevel) == "$(pwd -P)" ]] || die '请核对 Git 项目根目录'
-    [[ $(git remote get-url origin) == "$repo_url" ]] || die 'origin 地址不匹配，请先核对'
-    git diff --quiet HEAD -- || die '存在未提交修改，请先保存改动'
-    git fetch origin HEAD
-    target=$(git rev-parse FETCH_HEAD)
-    branch=$(git symbolic-ref --short -q HEAD || true)
-    if [[ -n $branch ]]; then
-        default=$(git ls-remote --symref origin HEAD | awk '$1=="ref:" {sub(/^refs\/heads\//,"",$2);print $2}')
-        [[ $branch == "$default" ]] || die "当前分支 $branch，远端默认分支 $default，请核对"
-    fi
-    git merge-base --is-ancestor HEAD "$target" || die '本地提交超前或已分叉，保留原代码'
-    [[ -z $(git ls-tree -r --name-only "$target" -- tmp/) ]] || die '新版开始跟踪 tmp，请人工核对'
-    echo "更新前 $(git rev-parse HEAD) → $target"
-    git --no-pager diff HEAD "$target" -- environment.yml requirements.txt 'deployment/requirements*.txt'
-    git merge --ff-only "$target"
-fi
-[[ -f environment.yml && -f requirements.txt && -f vision/calibrate_camera_intrinsics.py ]] || die '缺少安装或标定文件'
-git rev-parse HEAD 2>/dev/null || echo 本地源码
-fingerprint=$(sha256sum environment.yml requirements.txt deployment/requirements*.txt | sha256sum)
-stamp="$state/$name.sha256"
-stage=环境版本核对
-grep -Ei 'python=|numpy=|opencv|pyyaml|scipy|casadi|pinocchio' environment.yml requirements.txt || true
-reuse=no
-if [[ $mode == --rebuild || $mode == install || $mode == --system || $mode == --update ]]; then
-    listing=$("$conda_bin" env list)
-    if awk -v n="$name" '$1==n {found=1} END {exit !found}' <<< "$listing"; then
-        if [[ $mode == --rebuild || ! -f $stamp || $(cat "$stamp") != "$fingerprint" ]]; then
-            [[ ${CONDA_DEFAULT_ENV:-} != "$name" && ${CONDA_PREFIX:-} != */"$name" ]] || die '请先运行 conda deactivate 后重试'
-            echo "首次接管、依赖变更或请求重建。将删除 $name 及其额外包。请先停止使用该环境的程序。"
-            awk -v n="$name" '$1==n' <<< "$listing"
-            read -r -p "输入 $name 确认重建，回车取消：" answer || die '未确认，保留旧环境'
-            [[ $answer == "$name" ]] || die '保留原环境，代码可能已更新'
-            if [[ -z ${backup:-} ]]; then backup=$(mktemp -d "$state/backup.XXXXXXXX"); echo "$backup"; fi
-            "$conda_bin" env export -n "$name" > "$backup/previous-environment.yml"
-            "$conda_bin" env remove -n "$name" -y
-        else
-            echo '依赖文件未变，复用同名环境并运行检查'
-            reuse=yes
-        fi
-    fi
-    if [[ ${reuse:-no} != yes ]]; then
-        : > "$stamp"
-        stage=创建同名环境
-        "$conda_bin" env create -n "$name" -f environment.yml -y
-    fi
-elif [[ ! -f $stamp || $(cat "$stamp") != "$fingerprint" ]]; then
-    die '环境尚未验证或依赖已变，请执行 --update 或 --rebuild'
-fi
+
+validate() {
 stage=依赖检查
 run_python -m pip check
 stage=标定接口测试
@@ -199,12 +156,160 @@ print("ChArUco 检测通过",len(ids))'
 stage=网页入口检查
 help_output=$(run_python data-collection/collect_dual_arm.py --help)
 [[ $help_output == *--web* ]] || die '缺少 --web'
-if [[ $mode == --web ]]; then
-log=$(mktemp "$state/web.XXXXXXXX")
-echo "WebUI 日志 $log"
-run_python data-collection/collect_dual_arm.py --web 2>&1 | tee "$log"
-exit
-elif [[ $mode != --check ]]; then
-    echo "$fingerprint" > "$stamp"
-    echo '验证通过。运行 bash bootstarp_new.sh --web'
+}
+fingerprint_of() { sha256sum environment.yml requirements.txt deployment/requirements*.txt | sha256sum; }
+stamp="$state/$name.sha256"
+case "$mode" in
+--pack|--web|--check)
+    cd "$repo_dir"
+    [[ -s $stamp && $(cat "$stamp") == "$(fingerprint_of)" ]] || die '请先 --update 或 --rebuild'
+    validate
+    if [[ $mode == --web ]]; then
+        log=$(mktemp "$state/web.XXXXXXXX")
+        echo "WebUI 日志 $log"
+        run_python data-collection/collect_dual_arm.py --web 2>&1 | tee "$log"
+    elif [[ $mode == --pack ]]; then
+        stage=打包
+        command -v conda-pack >/dev/null || die '请先安装 conda-pack'
+        if [[ ! -e $installer ]]; then
+            curl --retry 5 -fSL -C - https://repo.anaconda.com/miniconda/Miniconda3-py314_26.9.4-1-Linux-x86_64.sh -o "$installer.part"
+            printf '%s  %s\n' "$checksum" "$installer.part" | sha256sum --check
+            mv "$installer.part" "$installer"
+        fi
+        check_installer
+        git diff --quiet HEAD -- || die '先核对本地修改'
+        [[ $(git remote get-url origin) == "$repo_url" ]] || die '项目来源不匹配'
+        [[ ! -e $kit/checksums/SHA256SUMS ]] || die '请使用新的空白部署目录，以免覆盖已有离线包'
+        mkdir -p "$kit"/{pip,conda,git,checksums}
+        run_python -m pip list --format=json > "$kit/pip/versions.json"
+        git rev-parse HEAD > "$kit/checksums/commit"
+        platform > "$kit/checksums/platform"
+        git bundle create "$kit/git/project.bundle" HEAD
+        conda-pack -p "$("$conda_bin" info --base)/envs/$name" -o "$kit/conda/runtime.tar.gz" --force
+        (cd "$kit"; sha256sum "${files[@]}" > checksums/manifest.tmp; mv checksums/manifest.tmp checksums/SHA256SUMS)
+        verify
+    fi
+    exit 0;;
+esac
+stage=准备项目
+source_url="$repo_url"
+if [[ $mode == --offline ]]; then source_url="$kit/git/project.bundle"; fi
+fresh=no
+if [[ ! -e $repo_dir && ! -L $repo_dir ]]; then
+    [[ $mode != --rebuild ]] || die '本机无项目，请先安装'
+    if [[ $mode == --offline ]]; then
+        git clone --no-checkout "$source_url" "$repo_dir"
+        git -C "$repo_dir" fetch "$source_url" HEAD
+        git -C "$repo_dir" checkout --detach FETCH_HEAD
+        git -C "$repo_dir" remote set-url origin "$repo_url"
+    else
+        git -c credential.helper= clone -- "$repo_url" "$repo_dir"
+    fi
+    fresh=yes
 fi
+cd "$repo_dir"
+    paths
+    backup=$(mktemp -d "$state/backup-$(date +%Y%m%d-%H%M%S).XXXXXX")
+    echo "备份目录 $backup"
+    for f in tmp/*.yaml tmp/*.yml tmp/{umi-web,intrinsics}/*.{yaml,yml} robot/calibration/*.{yaml,yml}; do
+        [[ -f $f ]] || continue
+        cp -L --parents -- "$f" "$backup/"
+        echo "已备份 $f"
+    done
+
+stage=核对代码
+target=$(git rev-parse HEAD)
+if [[ $mode != --rebuild ]]; then
+    [[ $(git rev-parse --show-toplevel) == "$(pwd -P)" ]] || die '请核对 Git 项目根目录'
+    [[ $(git remote get-url origin) == "$repo_url" ]] || die 'origin 地址不匹配，请先核对'
+    git diff --quiet HEAD -- || die '存在未提交修改，请先保存改动'
+
+    if [[ $fresh == no ]]; then
+        git fetch "$source_url" HEAD
+        target=$(git rev-parse FETCH_HEAD)
+        branch=$(git symbolic-ref --short -q HEAD || true)
+        if [[ -n $branch && $mode != --offline ]]; then
+        default=$(git ls-remote --symref origin HEAD | awk '$1=="ref:" {sub(/^refs\/heads\//,"",$2);print $2}')
+        [[ $branch == "$default" ]] || die "当前分支 $branch，远端默认分支 $default，请核对"
+    fi
+    fi
+    git merge-base --is-ancestor HEAD "$target" || die '本地提交超前或已分叉，保留原代码'
+    [[ -z $(git ls-tree -r --name-only "$target" -- tmp/) ]] || die '新版开始跟踪 tmp，请人工核对'
+    echo "更新前 $(git rev-parse HEAD) → $target"
+    git --no-pager diff HEAD "$target" -- environment.yml requirements.txt 'deployment/requirements*.txt'
+fi
+if [[ $mode == --offline ]]; then
+    [[ $target == "$(cat "$kit/checksums/commit")" ]] || die '源码提交不一致'
+fi
+# 独立检查目标提交，验证成功后才快进现有工作区。
+if [[ $target != "$(git rev-parse HEAD)" ]]; then
+    preview=$(mktemp -d "$state/preview.XXXXXXXX")
+    git archive "$target" | tar -x -C "$preview"
+    cd "$preview"
+fi
+[[ -f environment.yml && -f requirements.txt && -f vision/calibrate_camera_intrinsics.py ]] || die '缺少安装或标定文件'
+
+fingerprint=$(fingerprint_of)
+stage=环境版本核对
+grep -Ei 'python=|numpy=|opencv|pyyaml|scipy|casadi|pinocchio' environment.yml requirements.txt || true
+
+base=$("$conda_bin" info --base)
+prefix="$base/envs/$name"
+mkdir -p "$base/envs"
+[[ ! -L $prefix && -w $base/envs ]] || die '请核对 Conda 环境目录及权限'
+listing=$("$conda_bin" env list)
+found=$(awk -v n="$name" '$1==n {print $NF}' <<< "$listing")
+[[ -z $found || $found == "$prefix" ]] || die "检测到自定义环境目录 $found，请人工核对"
+saved=
+changing=no
+restore() {
+    rc=$?
+    if [[ $changing == yes ]]; then
+        if [[ -e $prefix ]]; then mv -T "$prefix" "$slot/failed" || return 1; fi
+        if [[ -n $saved ]]; then mv -T "$saved" "$prefix"; echo '已恢复旧环境'; fi
+    fi
+    if [[ -n ${preview:-} && $preview == "$state"/preview.???????? ]]; then rm -rf -- "$preview"; fi
+    exit "$rc"
+}
+trap restore EXIT
+trap 'exit 130' INT TERM
+if [[ $mode == --offline || $mode == --rebuild || ! -d $prefix || ! -s $stamp || $(cat "$stamp") != "$fingerprint" ]]; then
+    stage=准备环境
+    [[ ${CONDA_DEFAULT_ENV:-} != "$name" && ${CONDA_PREFIX:-} != "$prefix" ]] || die '请先 conda deactivate'
+    slot=$(mktemp -d "$base/envs/.vive-save.XXXXXXXX")
+    if [[ -e $prefix ]]; then
+        [[ -f $prefix/conda-meta/history ]] || die "目标目录不是有效环境 $prefix"
+        echo "将保留旧环境于 $slot/previous，请先退出所有采集进程"
+        read -r -p "输入 $name 确认替换：" answer || die '已取消'
+        [[ $answer == "$name" ]] || die '已取消'
+        saved="$slot/previous"
+        mv -T "$prefix" "$saved"
+    fi
+    changing=yes
+    if [[ $mode == --offline ]]; then
+        stage=还原离线环境
+        mkdir "$prefix"
+        tar -xzf "$kit/conda/runtime.tar.gz" -C "$prefix"
+        PATH="$prefix/bin:$PATH" "$prefix/bin/python" "$prefix/bin/conda-unpack"
+        run_python -m pip list --format=json > "$backup/installed.json"
+        python3 - "$kit/pip/versions.json" "$backup/installed.json" <<'PY'
+import sys,json
+def versions(path):
+    with open(path) as f:
+        return {p["name"].lower():p["version"] for p in json.load(f)}
+if versions(sys.argv[1]) != versions(sys.argv[2]):
+    raise SystemExit("离线环境包版本与制作机不一致")
+PY
+    else
+        stage=联网创建同名环境
+        "$conda_bin" env create -p "$prefix" -f environment.yml -y
+    fi
+else
+    echo '依赖清单未变，复用环境'
+fi
+validate
+cd "$repo_dir"
+if [[ -n ${preview:-} ]]; then git merge --ff-only "$target"; fi
+changing=no
+echo "$fingerprint" > "$stamp"
+echo '检查通过。运行 bash bootstarp_new.sh --web'
