@@ -1,4 +1,57 @@
-# ViveDualArm 采集机安装与更新指南
+# ViveDualArm B 盘部署指南 · offline-deploy
+
+| 采集机情况 | 操作 |
+| --- | --- |
+| 全新 Ubuntu 或重装了操作系统 | 先准备系统依赖、Steam 和 SteamVR，联网可用 `--system`，已有系统镜像可直接离线恢复应用 |
+| 已有系统依赖，未安装采集项目 | 联网用 `--update`，使用完整 B 盘用 `--offline` |
+| 代码和环境都在，只想更新 | 用 `--update`，依赖未变时复用同名环境 |
+| 环境不完整，想保留本地代码 | 用 `--rebuild` 联网重建 |
+| 已有环境，准备按 B 盘版本重装 | 用 `--verify` 后执行 `--offline`，需要确认替换，代码只允许快进 |
+
+**重装操作系统之前**，将本机标定 YAML、现场改过的外参和采集数据按工位另存到外部介质并检查可读性。系统盘格式化后无法靠同盘备份恢复。不要把制作机的标定参数批量分发给不同设备。
+
+## 在一台已验收的采集机上制作 B 盘
+
+```bash
+git clone -b offline-deploy --single-branch https://github.com/jiangyufei62/ViveDualArm-Deploy.git
+cd ViveDualArm-Deploy
+bash bootstarp_new.sh --check
+```
+
+若没有环境指纹，先执行 `bash bootstarp_new.sh --update` 完成接管，再实测左右相机。制作机需要 curl、Git 和 PATH 中的 conda-pack。可将打包工具单独安装到工具环境。下面命令需要已能调用 conda。
+
+```bash
+conda create -y -n vive-pack-tools -c conda-forge --override-channels conda-pack
+conda run --no-capture-output -n vive-pack-tools bash bootstarp_new.sh --pack
+bash bootstarp_new.sh --verify
+```
+
+使用干净、可信的标准 Conda 安装，项目环境应在其 `envs/vive-dual-arms`。打包会下载经过固定 SHA-256 校验的 Miniconda 安装器，已有该文件时直接校验。打包完成后把以下文件和目录**直接复制**到支持超过 4 GB 单文件的 B 盘。Git 克隆或下载 ZIP 只包含脚本与目录骨架。
+
+```text
+bootstarp_new.sh
+README_new.md
+Miniconda3-latest-Linux-x86_64.sh
+configure-steamvr.sh
+offline-packages/
+├── conda/runtime.tar.gz
+├── pip/versions.json
+├── git/project.bundle
+└── checksums/{platform,commit,SHA256SUMS}
+```
+
+Python 包已打入完整环境，pip 目录保存版本清单。Git 包含内网提交历史，环境也可能带有本机配置。只在授权工位之间传递，勿上传 GitHub。校验和用于发现传输损坏，请使用可信介质。制作新版时使用新目录，保留上一套验收通过的介质。
+
+## 在目标机离线安装或重装
+
+目标机应有同版本同架构的系统、兼容的硬件驱动、Git、Python 3、flock 和图形库。APT、Steam、SteamVR 及驱动不在应用离线包内。先停止采集和网页，退出已激活的项目环境，检查磁盘能同时容纳新旧环境。在 B 盘目录执行：
+
+```bash
+bash bootstarp_new.sh --verify && bash bootstarp_new.sh --offline
+bash bootstarp_new.sh --check && bash bootstarp_new.sh --web
+```
+
+校验失败请从可信制作机重新复制。若目标机提交更新或历史已分叉，脚本停止，避免降级。离线新装使用固定提交，后续可联网执行 `--update`。重复执行 `--offline` 会重装，日常启动只用 `--web`。
 
 适用于 [bootstarp_new.sh](bootstarp_new.sh)。文件名中的 `bootstarp` 请按原样输入。系统安装、磁盘分区和 SteamVR 配置见[原装机指南](README.md)。
 
@@ -26,7 +79,7 @@ bash bootstarp_new.sh --update && bash bootstarp_new.sh --web
 
 如果从 U 盘或 ZIP 运行，先下载新版脚本，跳过第一条 Git 命令。脚本会拉取内网默认分支，只允许快进更新。遇到本地受跟踪文件有修改、提交分叉或分支不符时，先运行 `git -C ~/ViveDualArm status -sb` 核对，保留现场修改。
 
-> **出现删除环境提示时**，输入完整的 `vive-dual-arms` 才会重建。直接回车会取消，采集代码此时可能已更新。检查通过后再开始采集。
+> **出现替换环境提示时**，输入完整的 `vive-dual-arms` 才会重建。直接回车会取消。检查通过后再开始采集。
 
 ## 首次部署
 
@@ -53,7 +106,7 @@ bash bootstarp_new.sh --system
 
 检查包括 pip 依赖关系、Python 版本、主依赖文件中 NumPy、OpenCV、PyYAML 的版本要求及多个 OpenCV 包混装。文件指纹相同也会执行自检。
 
-**重建前先确认能下载依赖。** 脚本会导出旧环境配置到备份目录的 `previous-environment.yml`，然后删除旧环境并重新安装。手工追加的包可能丢失，安装失败不会自动恢复。修复网络或依赖问题后可重新执行 `--rebuild`。早期脚本按路径创建的独立环境会保留。
+**重装保护**：旧环境移至 Conda 的 `envs/.vive-save.随机后缀/previous`，安装或自检正常报错退出时尝试放回原路径。成功后保留备份，按需人工清理。移动后的备份不能直接运行。断电或强制杀进程时可能需手工恢复，请先核对日志和原路径。系统包、驱动和 Steam 配置不随环境回退。
 
 ## 标定文件放在哪里？
 
